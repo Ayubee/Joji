@@ -75,7 +75,7 @@
 
   const st = { period: settings.period, table: false, q: "", status: -1, page: 1, sort: "date", dir: -1 };
   const VIEWS = {
-    umumiy: ["Umumiy", "home", overview], dokonlar: ["Do'konlar", "store", storesView], smena: ["Smena", "cash", shiftView], buyurtmalar: ["Buyurtmalar", "orders", ordersView],
+    umumiy: ["Umumiy", "home", overview], dokonlar: ["Do'konlar", "store", storesView], smena: ["Smena", "cash", shiftView], buyurtmalar: ["Ziyon", "down", ordersView],
     mahsulotlar: ["Mahsulotlar", "box", productsView], mijozlar: ["Mijozlar", "user", customersView],
     sozlamalar: ["Sozlamalar", "gear", settingsView],
   };
@@ -93,6 +93,7 @@
     if (cur === "umumiy") { drawChart(); loadOverview(); }
     if (cur === "mahsulotlar") loadLoss();
     if (cur === "smena") loadShift();
+    if (cur === "buyurtmalar") loadStock();
   }
   const head = (t, sub, right = "") => `<div class="head"><div><h1>${t}</h1><p class="muted">${sub}</p></div>${right}</div>`;
   const tabs = (act, items, val) => `<div class="tabs">${items.map(([v, l]) =>
@@ -258,17 +259,16 @@
         <td>${esc(prod(o.productId).name)}${o.qty > 1 ? ` × ${o.qty}` : ""}</td><td>${day(o.date)}</td><td>${badge(o.status)}</td><td class="r num">${fmt(o.total)}</td>
         <td><button class="link" data-act="open" data-v="${o.id}" aria-label="${o.id}-buyurtmani ko'rish">Ko'rish</button></td></tr>`).join("")}</tbody></table></div>`;
   }
-  const noOrders = () => `<div class="empty">${ic("orders")}<h2>Hali savdo yo'q</h2><p class="muted">${live().length ? "Birinchi savdoni kiriting, hisobotlar o'zi to'ladi." : "Avval sotadigan mahsulotingizni qo'shing."}</p>
-    <button class="btn small" data-act="${live().length ? "new" : "prod"}">${live().length ? "Yangi savdo" : "Mahsulot qo'shish"}</button></div>`;
   function ordersView() {
-    if (!orders.length) return head("Buyurtmalar", "0 ta buyurtma") + `<section class="card">${noOrders()}</section>`;
+    if (!orders.length) return lossHead() + lossNow();
     const q = st.q.trim().toLowerCase();
     const list = orders.filter(o => (st.status < 0 || o.status === st.status) && (!q || o.customer.toLowerCase().includes(q) || String(o.id).includes(q) || prod(o.productId).name.toLowerCase().includes(q)));
     list.sort((a, b) => (st.sort === "customer" ? a.customer.localeCompare(b.customer) : a[st.sort] - b[st.sort]) * st.dir || b.id - a.id);
     const pages = Math.max(1, Math.ceil(list.length / 10)); st.page = Math.min(st.page, pages);
     const from = Math.max(1, Math.min(st.page - 2, pages - 4)), nums = [];
     for (let i = from; i <= Math.min(pages, from + 4); i++) nums.push(i);
-    return head("Buyurtmalar", `${fmt(list.length)} ta buyurtma${q ? `, qidiruv: "${esc(st.q.trim())}"` : ""}`) +
+    const count = `${fmt(list.length)} ta buyurtma${q ? `, qidiruv: "${esc(st.q.trim())}"` : ""}`;
+    return (q ? head("Buyurtmalar", count) : lossHead() + lossNow() + `<h2 class="sect">Buyurtmalar</h2><p class="muted" style="margin:-10px 0 16px">${count}</p>`) +
       `<div style="margin-bottom:20px">${tabs("status", [[-1, "Hammasi"], ...STATUSES.map((s, i) => [i, s])], st.status)}</div><section class="card">
       ${list.length ? table(list.slice((st.page - 1) * 10, st.page * 10), true) + `<div class="pager"><span class="sm muted">${st.page} / ${pages} sahifa</span><div>
         <button data-act="page" data-v="${st.page - 1}" ${st.page === 1 ? "disabled" : ""}>Oldingi</button>
@@ -485,13 +485,14 @@
     const res = await settle(linked(), f);
     if (box.busy !== key) return;
     Object.assign(box, { key, at: Date.now(), busy: "", res });
-    if (route() === view && now() === key) render();
+    if ([].concat(view).includes(route()) && now() === key) render();
   }
   function loadLoss(force) {
     if (!linked().length) return;
     loadInto(ls, lsKey(), lsKey, s => Billz.lossSales(s, back(ls.p - 1), midnight()), force);
-    loadInto(stock, stKey(), stKey, s => Billz.belowCost(s), force);
+    loadStock(force);
   }
+  const loadStock = force => { if (linked().length) loadInto(stock, stKey(), stKey, s => Billz.belowCost(s), force, ["mahsulotlar", "buyurtmalar"]); };
   const qtyFmt = n => dec(n, 2);
   const errNote = res => { const e = res.filter(r => r.error); return e.length ? `<div class="note" role="alert">${ic("warn")}<div>${e.map(r => `<p>${esc(r.s.name)}: ${esc(r.error)}</p>`).join("")}</div></div>` : ""; };
   function lossTable(rows, cols) {
@@ -499,6 +500,19 @@
   }
   const nameCell = r => `<span class="pname">${esc(r.name)}<span class="sm muted">${esc(r.sku)}</span></span>`;
   const wait = '<p class="muted" role="status">Billz\'dan ma\'lumot olinmoqda…</p>';
+  /* Buyurtmalar tepasida: Billz katalogida sotuv narxi tannarxidan past, omborda bor tovarlar. Foiz tannarxga nisbatan. */
+  const lossHead = () => head("Ziyondagi tovarlar", "Ziyonda sotilib turgan tovarlar");
+  function lossNow() {
+    if (!linked().length) return `<section class="card" style="margin-bottom:28px"><div class="empty">${ic("store")}<h2>Billz ulanmagan</h2><p class="muted">Ziyondagi tovarlarni ko'rish uchun Sozlamalarda do'konni ulang.</p><a class="btn small" href="#sozlamalar">Sozlamalarga o'tish</a></div></section>`;
+    const box = (body, sub = "") => `<section class="card" style="margin-bottom:28px"><div class="card-h"><div><h2>Narxi tannarxidan past, omborda bor</h2>${sub ? `<p class="sm muted">${sub}</p>` : ""}</div><button class="btn small ghost" data-act="srefresh" ${stock.busy ? "disabled" : ""}>${stock.busy ? "Yangilanmoqda…" : "Yangilash"}</button></div>${body}</section>`;
+    if (!stock.res || stock.key !== stKey()) return box(wait);
+    const good = stock.res.filter(r => r.data), many = linked().length > 1, pct = r => (r.cost - r.price) / r.cost * 100, n = k => good.reduce((s, r) => s + r.data[k], 0);
+    const rows = good.flatMap(({ s, data }) => data.rows.map(r => ({ ...r, shop: many ? `${r.shop}, ${s.name}` : r.shop }))).sort((x, y) => pct(y) - pct(x)), shown = stock.more ? rows : rows.slice(0, 10);
+    return box(errNote(stock.res) + (rows.length ? lossTable(shown, [["Tovar", nameCell], ["Do'kon", r => esc(r.shop)], ["Tannarx", r => fmt(r.cost), 1], ["Sotuv narxi", r => fmt(r.price), 1], ["Ziyon", r => `<b class="bad-t">${dec(pct(r), 1)}%</b>`, 1], ["Bir donada, so'm", r => fmt(r.cost - r.price), 1], ["Qoldiq", r => qtyFmt(r.qty), 1]]) +
+        (rows.length > shown.length ? `<button class="btn small ghost" style="margin-top:16px" data-act="smore">Yana ${rows.length - shown.length} tasini ko'rsatish</button>` : "") : good.length ? '<p class="muted">Hozir narxi tannarxidan past tovar yo\'q.</p>' : "") +
+      (good.length ? `<p class="sm muted" style="margin-top:14px;max-width:75ch">Billz katalogidagi narx bo'yicha, foiz tannarxga nisbatan. Chegirma bilan ziyonga sotib yuborilganlari <a class="link" href="#mahsulotlar">Mahsulotlar</a> bo'limida.</p>` : ""),
+      good.length ? `${fmt(n("checked"))} ta tovar tekshirildi${n("checked") < n("total") ? `, ${fmt(n("total") - n("checked"))} tasini Billz bermadi` : ""}. Yangilangan: ${stamp(stock.at)}` : "");
+  }
   function lossView() {
     const many = linked().length > 1, shopName = (s, n) => many ? `${n}, ${s.name}` : n;
     let sales = wait, sub = "", now = wait;
@@ -659,6 +673,7 @@
     dtrefresh: () => { loadDetail(true); render(); },
     lper: v => { ls.p = +v; ls.more = false; loadLoss(); render(); },
     lshop: v => { ls.shop = v; ls.more = false; render(); },
+    smore: () => { stock.more = true; render(); }, srefresh: () => { loadStock(true); render(); },
     lmore: () => { ls.more = true; render(); },
     smday: v => setDay(v),
     smstep: v => { const d = sd.day ? sdDate() : midnight(); d.setDate(d.getDate() + +v); setDay(Billz.ymd(d)); },
@@ -705,7 +720,7 @@
   });
   const autoPull = () => { if (route() === "dokonlar") { if (openStore()) loadDetail(); else STORES.filter(s => Billz.get(s).token).forEach(pull); } };
   addEventListener("hashchange", () => { render(); scrollTo(0, 0); autoPull(); });
-  setInterval(() => { if (document.hidden || dlg.open) return; if (route() === "umumiy") loadOverview(); if (route() === "smena") loadShift(); }, 6e4);
+  setInterval(() => { if (document.hidden || dlg.open) return; if (route() === "umumiy") loadOverview(); if (route() === "smena") loadShift(); if (route() === "buyurtmalar") loadStock(); }, 6e4);
   let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(drawChart, 120); });
   const loaded = loadData();
   render(); autoPull();
