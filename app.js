@@ -59,9 +59,19 @@
   const sum = a => a.reduce((t, o) => t + o.total, 0);
 
   const KEY = "joji-settings";
-  const settings = { goal: 0, period: 30, toasts: true, compare: true };
+  const settings = { goal: 0, period: 30, toasts: true, compare: true, theme: "auto" };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(KEY))); } catch {}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch {} };
+
+  /* Rejim: "light", "dark" yoki "auto" (qurilma sozlamasi bo'yicha). Rangni index.html'dagi setTheme qo'yadi. */
+  const isDark = () => document.documentElement.dataset.theme === "dark";
+  function paint() {
+    setTheme(); $(".theme").setAttribute("aria-pressed", isDark());
+    document.querySelectorAll("[name=theme]").forEach(r => { r.checked = r.value === settings.theme; });
+  }
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paint);
+  addEventListener("storage", e => { if (e.key === KEY && e.newValue) { try { Object.assign(settings, JSON.parse(e.newValue)); } catch {} paint(); } });
+  paint();
 
   const st = { period: settings.period, table: false, q: "", status: -1, page: 1, sort: "date", dir: -1 };
   const VIEWS = {
@@ -543,7 +553,8 @@
   function settingsView() {
     const sw = (k, t, d) => `<label class="row"><span><b>${t}</b><br><span class="sm muted">${d}</span></span><input type="checkbox" role="switch" class="switch" data-set="${k}" ${settings[k] ? "checked" : ""}></label>`;
     return head("Sozlamalar", "O'zgarishlar shu brauzerda darhol saqlanadi") + `<div class="grid two">
-      <section class="card"><h2>Ko'rinish</h2>${sw("compare", "Oldingi davr bilan solishtirish", "Tushum grafigida ikkinchi chiziq")}${sw("toasts", "Bildirishnomalar", "Amal bajarilganda qisqa xabar chiqadi")}</section>
+      <section class="card"><h2>Ko'rinish</h2>${sw("compare", "Oldingi davr bilan solishtirish", "Tushum grafigida ikkinchi chiziq")}${sw("toasts", "Bildirishnomalar", "Amal bajarilganda qisqa xabar chiqadi")}
+        <div class="row modes" role="radiogroup" aria-labelledby="modet"><b id="modet">Rejim</b><span>${[["light", "Yorug'"], ["dark", "Qorong'i"], ["auto", "Qurilma bo'yicha"]].map(([v, n]) => `<label class="radio"><input type="radio" name="theme" value="${v}" ${settings.theme === v ? "checked" : ""}>${n}</label>`).join("")}</span></div></section>
       <div class="grid"><section class="card"><label for="goal"><h2>Oylik reja: <span id="goalv">${settings.goal}</span> mln so'm</h2></label>
         <input id="goal" class="range" type="range" min="0" max="5000" step="50" value="${settings.goal}" style="--p:${goalP()}"><div class="t sm muted" style="display:flex;justify-content:space-between"><span>0</span><span>5000</span></div></section>
       <section class="card"><h2 style="margin-bottom:8px">Boshlang'ich davr</h2>${[7, 30, 90].map(p => `<label class="radio"><input type="radio" name="per" value="${p}" ${settings.period === p ? "checked" : ""}>${p} kun</label>`).join("")}</section></div></div>
@@ -655,6 +666,7 @@
     lrefresh: () => { loadLoss(true); render(); },
     ovrefresh: () => { loadOverview(true); render(); },
     bzrefresh: v => pull(storeBy(v)),
+    theme: () => { settings.theme = isDark() ? "light" : "dark"; save(); paint(); },
     bzsave: bzSave,
     bzoff: v => { const s = storeBy(v); Billz.disconnect(s); $("#bz" + STORES.indexOf(s)).outerHTML = bzCard(s); toast(`${s.name} uzildi`); },
     prod: openProd,
@@ -688,6 +700,7 @@
     const t = e.target;
     if (t.id === "goal") { settings.goal = +t.value; $("#goalv").textContent = t.value; t.style.setProperty("--p", goalP()); save(); }
     else if (t.dataset.set) { settings[t.dataset.set] = t.checked; save(); }
+    else if (t.name === "theme") { settings.theme = t.value; save(); paint(); }
     else if (t.name === "per") { settings.period = st.period = +t.value; save(); }
   });
   const autoPull = () => { if (route() === "dokonlar") { if (openStore()) loadDetail(); else STORES.filter(s => Billz.get(s).token).forEach(pull); } };
